@@ -55,6 +55,7 @@ body.rec .pan{display:none}body.rec #cap{display:block}body.rec .lb{font-size:22
 <label>視点</label>
 <div class="row" id="vws"><button data-v="0">全景</button><button data-v="1">北湖の谷</button><button data-v="2">南湖</button><button data-v="3">真横から</button></div>
 <label for="mp">現代地図(道路・鉄道・市街地)</label><input id="mp" type="range" min="0" max="100" step="1" value="45"><label><input type="checkbox" id="lbs" checked> 地名を表示</label>
+<label>動画(横16:9・32秒・地図つき)</label><button id="recbtn" style="width:100%">動画を書き出す</button><div id="recst" style="font-size:12px;color:var(--mut);margin-top:4px"></div>
 </div>
 <div id="leg" class="pan">
 <div id="bar"></div><div class="sc"><span>0m</span><span>30</span><span>60</span><span>104m</span></div>
@@ -145,10 +146,50 @@ document.getElementById('mp').oninput=e=>{mmat.opacity=e.target.value/100;mmesh.
 const ray=new THREE.Raycaster(),mv=new THREE.Vector2(),pr=document.getElementById('probe');
 R.domElement.addEventListener('click',ev=>{mv.set(ev.clientX/innerWidth*2-1,-ev.clientY/innerHeight*2+1);ray.setFromCamera(mv,cam);const hit=ray.intersectObject(terr)[0];if(!hit){pr.style.display='none';return}const h=hAt(hit.point.x,hit.point.z);const fx=Math.round(hit.point.x/CK+W/2-.5),fz=Math.round(hit.point.z/CK+H/2-.5);const isL=lake[Math.max(0,Math.min(H-1,fz))*W+Math.max(0,Math.min(W-1,fx))];pr.style.display='block';pr.innerHTML=isL?'湖底 海抜 <b>'+h.toFixed(1)+' m</b><br>水深 約 <b>'+(SURF-h).toFixed(0)+' m</b>':'陸地 標高 <b>'+h.toFixed(0)+' m</b>'});
 // recording API
-window.__api={shot(o){if(o.ex!==undefined&&o.ex!==EX){EX=o.ex;applyEx()}if(o.w!==undefined)setW(o.w);sph(o.az,o.el,o.dist,o.tx,o.tz);cam.updateMatrixWorld();document.getElementById('rb').textContent=o.badge||'';const c=document.getElementById('cap');c.innerHTML=o.cap||'';c.style.opacity=o.capo===undefined?1:o.capo;for(const L of LE)L.e.style.opacity=o.lo===undefined?1:o.lo;place();R.render(scene,cam)}};
+window.__api={shot(o){if(o.ex!==undefined&&o.ex!==EX){EX=o.ex;applyEx()}if(o.w!==undefined)setW(o.w);sph(o.az,o.el,o.dist,o.tx,o.tz);cam.updateMatrixWorld();if(o.map!==undefined){mmat.opacity=o.map;mmesh.visible=o.map>0}document.getElementById('rb').textContent=o.badge||'';const c=document.getElementById('cap');c.innerHTML=o.cap||'';c.style.opacity=o.capo===undefined?1:o.capo;for(const L of LE)L.e.style.opacity=o.lo===undefined?1:o.lo;place();R.render(scene,cam)}};
 if(location.search.includes('rec')){document.body.classList.add('rec')}
+
+// ---- video export ----
+{const ss=(a,b,x)=>{const u=Math.min(1,Math.max(0,(x-a)/(b-a)));return u*u*(3-2*u)},lerp=(a,b,u)=>a+(b-a)*u;
+const K0=[-1.5,0],K1=[-1.2,-4.6];
+const K=[[0,8,56,96,...K0],[3,12,54,94,...K0],[13,38,46,84,...K0],[20.5,-28,27,36,...K1],[22,40,10,72,...K0],[25.5,92,6,74,...K0],[28,60,40,90,...K0],[32,30,52,96,...K0]];
+const camAt=t=>{let i=0;while(i<K.length-2&&t>K[i+1][0])i++;const A=K[i],B=K[i+1],u=ss(A[0],B[0],t);return A.slice(1).map((v,j)=>lerp(v,B[j+1],u))};
+const st=t=>{const c=camAt(t);const w=lerp(SURF,-20.6,ss(3,13.5,t));const ex=t<22.5?10:t<25.5?lerp(10,1,ss(22.5,24.5,t)):lerp(1,10,ss(26,28,t));
+const f=(a,b)=>Math.min(ss(a,a+.5,t),1-ss(b-.5,b,t));let cap='',capo=1;
+if(t<3.2){cap='琵琶湖の水を<br>全部抜いてみた';capo=f(-1,3.2)}
+else if(t<7.5){cap='南湖は平均4m<small>あっという間に干上がる</small>';capo=f(3.4,7.5)}
+else if(t<13.6){cap='−'+(SURF-w).toFixed(0)+'m<small>北湖の谷にはまだ水が残る</small>';capo=f(7.7,13.6)}
+else if(t<21){cap='最深部 103.6m<small>湖底は海面より約20m低い</small>';capo=f(15.5,21)}
+else if(t<28){cap=ex<1.5?'実寸だと、こんなに薄い<small>長さ63kmに対して深さ0.1km</small>':'実寸(高さ×1)にすると…';capo=f(22.2,27.8)}
+else{cap='いまの地図と重ねると<small>水を抜いた琵琶湖</small>';capo=f(28.4,33)}
+const map=t<2.2?.9:t<5?lerp(.9,0,ss(2.2,5,t)):t<28.6?0:lerp(0,.62,ss(28.6,31,t));
+return{az:c[0],el:c[1],dist:c[2],tx:c[3],tz:c[4],w,ex,cap,capo,map,badge:ex<1.05?'実寸(高さ×1)':ex>9.95?'湖底の高さ×10・陸地×2':'高さ×'+ex.toFixed(1),lo:t<21?1:1-ss(21,22,t)+ss(27.5,28.5,t)}};
+const btn=document.getElementById('recbtn'),sts=document.getElementById('recst');
+btn.onclick=async()=>{if(!window.MediaRecorder){sts.textContent='このブラウザは動画の書き出しに未対応です';return}
+const mt=['video/mp4;codecs=avc1.640028','video/mp4','video/webm;codecs=vp9','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));if(!mt){sts.textContent='書き出し形式が使えません';return}
+btn.disabled=true;const W2=1920,H2=1080;const oc=document.createElement('canvas');oc.width=W2;oc.height=H2;const g2=oc.getContext('2d');
+const cvs=R.domElement,saved={ex:EX,w:WL,mp:mmat.opacity};document.body.classList.add('rec2');document.querySelectorAll('.pan,.lb').forEach(e=>e.style.visibility='hidden');
+R.setPixelRatio(1);R.setSize(W2,H2,false);cam.aspect=W2/H2;cam.updateProjectionMatrix();
+const sw=Math.min(innerWidth,innerHeight*16/9);cvs.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:'+sw+'px;height:'+sw*9/16+'px';
+const pg=document.createElement('div');pg.style.cssText='position:fixed;left:50%;bottom:10px;transform:translateX(-50%);color:#fff;font-size:14px;background:rgba(0,0,0,.6);padding:4px 12px;border-radius:8px;z-index:9';document.body.appendChild(pg);
+const txt=(s,x,y,font,col,lw)=>{g2.font=font;g2.textAlign='center';g2.lineJoin='round';g2.lineWidth=lw;g2.strokeStyle='rgba(0,0,0,.85)';g2.strokeText(s,x,y);g2.fillStyle=col;g2.fillText(s,x,y)};
+const draw=t=>{const o=st(t);window.__api.shot(o);g2.drawImage(cvs,0,0,W2,H2);
+g2.globalAlpha=1;for(const L of LE){const a=o.lo;if(!(a>0.02))continue;let y=hAt(L.x,L.z);if(!L.deep)y=Math.max(y,WL);v3.set(L.x,yOf(y,L.deep||y<SURF+1)+.15,L.z).project(cam);if(!(showL&&v3.z<1&&Math.abs(v3.x)<1.05&&Math.abs(v3.y)<1.05&&!(L.deep&&WL>SURF-50)))continue;const px=(v3.x+1)/2*W2,py=(1-v3.y)/2*H2;g2.globalAlpha=a;txt(L.e.textContent,px,py-16,L.deep?'700 28px "Zen Kaku Gothic New",sans-serif':'700 22px "Zen Kaku Gothic New",sans-serif',L.deep?'#ffcf5a':'#fff',5);g2.fillStyle='rgba(255,255,255,.7)';g2.fillRect(px,py-12,1.5,12)}
+g2.globalAlpha=1;
+if(o.badge){g2.font='900 24px "Zen Kaku Gothic New",sans-serif';const tw=g2.measureText(o.badge).width+32;g2.fillStyle='#ffcf5a';g2.beginPath();g2.roundRect(28,24,tw,40,20);g2.fill();g2.fillStyle='#1a1200';g2.textAlign='left';g2.fillText(o.badge,44,52)}
+if(o.cap){g2.globalAlpha=Math.max(0,Math.min(1,o.capo));const parts=o.cap.split('<small>');const lines=parts[0].split('<br>');const sm=parts[1]?parts[1].replace('</small>',''):'';let y=H2*.91-(sm?44:0)-(lines.length-1)*54;for(const l of lines){txt(l,W2/2,y,'900 54px "Zen Kaku Gothic New",sans-serif','#fff',9);y+=54}if(sm)txt(sm,W2/2,y+4,'700 32px "Zen Kaku Gothic New",sans-serif','#ffe9a8',7);g2.globalAlpha=1}
+g2.textAlign='right';g2.font='500 15px "Zen Kaku Gothic New",sans-serif';g2.fillStyle='#c8d4e2';g2.lineWidth=4;g2.strokeStyle='rgba(0,0,0,.7)';const src='湖底: 国土地理院 湖沼図から推定(概略) / 地図: 地理院タイル / 陸地: Terrain Tiles(Mapzen・AWS)';g2.strokeText(src,W2-24,H2-18);g2.fillText(src,W2-24,H2-18)};
+const rec=new MediaRecorder(oc.captureStream(30),{mimeType:mt,videoBitsPerSecond:14e6});const ch=[];rec.ondataavailable=e=>e.data.size&&ch.push(e.data);
+const done=new Promise(r=>rec.onstop=r);draw(0);rec.start(500);const t0=performance.now();
+await new Promise(res=>{const fr=()=>{const t=(performance.now()-t0)/1000;if(t>=32){res();return}draw(t);pg.textContent='書き出し中 '+Math.round(t/32*100)+'%';requestAnimationFrame(fr)};requestAnimationFrame(fr)});
+draw(31.99);await new Promise(r=>setTimeout(r,300));rec.stop();await done;
+const blob=new Blob(ch,{type:mt.split(';')[0]});const ext=mt.startsWith('video/mp4')?'mp4':'webm';const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='biwa_lakebed_map.'+ext;document.body.appendChild(a);a.click();a.remove();
+pg.remove();document.body.classList.remove('rec2');document.querySelectorAll('.pan,.lb').forEach(e=>e.style.visibility='');cvs.style.cssText='';R.setPixelRatio(Math.min(2,devicePixelRatio));rs();
+if(saved.ex!==EX){EX=saved.ex;applyEx()}setW(saved.w);mmat.opacity=saved.mp;mmesh.visible=saved.mp>0;view(0);btn.disabled=false;
+sts.textContent=ext==='mp4'?'保存しました(biwa_lakebed_map.mp4)':'保存しました(biwa_lakebed_map.webm。mp4への変換が必要です)';window.__recInfo={type:mt,size:blob.size}};
+}
 document.getElementById('load').remove();
-(function loop(t){requestAnimationFrame(loop);if(document.body.classList.contains('rec'))return;if(anim)anim(t);ctl.update();place();R.render(scene,cam)})(0);
+(function loop(t){requestAnimationFrame(loop);if(document.body.classList.contains('rec')||document.body.classList.contains('rec2'))return;if(anim)anim(t);ctl.update();place();R.render(scene,cam)})(0);
 }
 </script>
 </body></html>
